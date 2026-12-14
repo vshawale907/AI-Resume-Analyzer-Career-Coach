@@ -46,8 +46,11 @@ router.post('/upload', rateLimiter_1.rateLimiter.upload, resume_service_1.upload
     try {
         if (!req.file)
             throw new Error('No file provided');
-        const { title } = zod_1.z.object({ title: zod_1.z.string().optional() }).parse(req.body);
-        const resume = await resume_service_1.resumeService.upload(req.user.id, req.file, title);
+        const { title, jobDescriptionText } = zod_1.z.object({
+            title: zod_1.z.string().optional(),
+            jobDescriptionText: zod_1.z.string().max(15000).optional(),
+        }).parse(req.body);
+        const resume = await resume_service_1.resumeService.upload(req.user.id, req.file, title, jobDescriptionText);
         res.success({ resume }, 'Resume uploaded successfully', 201);
     }
     catch (err) {
@@ -58,8 +61,10 @@ router.post('/upload', rateLimiter_1.rateLimiter.upload, resume_service_1.upload
 router.post('/:id/analyze', rateLimiter_1.rateLimiter.analysis, async (req, res, next) => {
     try {
         const { jobDescriptionText } = zod_1.z.object({
-            jobDescriptionText: zod_1.z.string().max(8000).optional(),
+            jobDescriptionText: zod_1.z.string().max(15000).optional(),
         }).parse(req.body);
+        const { ResumeModel, ResumeStatus } = await Promise.resolve().then(() => __importStar(require('../models/Resume.model')));
+        await ResumeModel.findOneAndUpdate({ _id: req.params.id, user: req.user.id }, { status: ResumeStatus.PROCESSING });
         const { enqueueResumeAnalysis } = await Promise.resolve().then(() => __importStar(require('../jobs/resumeQueue')));
         const jobId = await enqueueResumeAnalysis({
             resumeId: req.params.id,

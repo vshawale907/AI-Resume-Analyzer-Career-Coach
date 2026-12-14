@@ -35,34 +35,52 @@ app.use(helmet({
     crossOriginEmbedderPolicy: false,
 }));
 
-app.use(cors({
+const normalizeOrigin = (url: string): string => url.trim().replace(/\/+$/, '');
+
+const configuredOrigins = config.FRONTEND_URL
+    .split(',')
+    .map(normalizeOrigin)
+    .filter(Boolean);
+
+const allowedOrigins = new Set<string>([
+    ...configuredOrigins,
+    'https://talentlens-zeta.vercel.app',
+    'http://localhost',
+    'http://localhost:80',
+    'http://localhost:3000',
+    'http://localhost:5173',
+    'http://127.0.0.1',
+    'http://127.0.0.1:80',
+    'http://127.0.0.1:3000',
+    'http://127.0.0.1:5173',
+]);
+
+// Allow Vercel preview deployments only for this project (e.g., https://talentlens-*.vercel.app)
+const isAllowedVercelPreview = (origin: string): boolean =>
+    /^https:\/\/talentlens(?:-[a-z0-9-]+)*\.vercel\.app$/i.test(origin);
+
+const corsOptions: cors.CorsOptions = {
     origin: (origin, callback) => {
-        const allowedOrigins = [
-            config.FRONTEND_URL,
-            'http://localhost',
-            'http://localhost:80',
-            'http://localhost:3000',
-            'http://localhost:5173',
-            'http://127.0.0.1',
-            'http://127.0.0.1:80',
-            'http://127.0.0.1:3000',
-            'http://127.0.0.1:5173',
-        ];
-        
-        // Allow Vercel preview deployments and production domain
-        const isAllowed = !origin || allowedOrigins.includes(origin) || origin.endsWith('.vercel.app');
-        
-        if (isAllowed) {
+        if (!origin) {
             callback(null, true);
-        } else {
-            logger.error(`CORS REJECTED: Origin [${origin}] not in allowed list: ${allowedOrigins.join(', ')}`);
-            callback(new Error(`Not allowed by CORS: ${origin}`));
+            return;
         }
+        const normalized = normalizeOrigin(origin);
+        if (allowedOrigins.has(normalized) || isAllowedVercelPreview(normalized)) {
+            callback(null, true);
+            return;
+        }
+        logger.error(`CORS REJECTED: Origin [${origin}] not in allowed list: ${Array.from(allowedOrigins).join(', ')}`);
+        callback(null, false);
     },
-    credentials: true,
-    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
+    credentials: false,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization'],
-}));
+    optionsSuccessStatus: 204,
+};
+
+app.use(cors(corsOptions));
+app.options('*', cors(corsOptions));
 
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));

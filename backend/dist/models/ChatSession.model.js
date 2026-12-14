@@ -38,12 +38,30 @@ const mongoose_1 = __importStar(require("mongoose"));
 const ChatMessageSchema = new mongoose_1.Schema({
     role: { type: String, enum: ['user', 'assistant'], required: true },
     content: { type: String, required: true },
+    structured: { type: mongoose_1.Schema.Types.Mixed },
+    metadata: { type: mongoose_1.Schema.Types.Mixed },
     timestamp: { type: Date, default: Date.now },
+}, { _id: false });
+const InterviewScoreSchema = new mongoose_1.Schema({
+    questionNumber: { type: Number, required: true },
+    star: { type: Number, required: true },
+    technical: { type: Number, required: true },
+    communication: { type: Number, required: true },
+}, { _id: false });
+const InterviewStateSchema = new mongoose_1.Schema({
+    questionNumber: { type: Number, default: 0 },
+    scores: { type: [InterviewScoreSchema], default: [] },
+    askedQuestions: { type: [String], default: [] },
+    completed: { type: Boolean, default: false },
 }, { _id: false });
 const ChatSessionSchema = new mongoose_1.Schema({
     user: { type: mongoose_1.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     resume: { type: mongoose_1.Schema.Types.ObjectId, ref: 'Resume' },
     title: { type: String, default: 'New Chat Session', maxlength: 200 },
+    activeMode: { type: String, default: 'general' },
+    summary: { type: String, default: '' },
+    summaryMessageCount: { type: Number, default: 0 },
+    interviewState: { type: InterviewStateSchema, default: () => ({ questionNumber: 0, scores: [], askedQuestions: [], completed: false }) },
     messages: [ChatMessageSchema],
     totalTokensUsed: { type: Number, default: 0 },
 }, { timestamps: true });

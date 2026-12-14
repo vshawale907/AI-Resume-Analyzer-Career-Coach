@@ -3,6 +3,7 @@ export declare const qdrantClient: QdrantClient;
 export declare const COLLECTION: {
     readonly JOBS: "jobs";
     readonly RESUMES: "resumes";
+    readonly RESUME_CHUNKS: "resume_chunks";
 };
 export declare const EMBEDDING_DIM = 1536;
 /**

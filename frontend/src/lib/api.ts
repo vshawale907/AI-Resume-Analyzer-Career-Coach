@@ -1,7 +1,7 @@
 import axios from 'axios';
 import { useAuthStore } from '../stores/authStore';
 
-const API_URL = import.meta.env.VITE_API_URL || '';
+const API_URL = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
 
 export const api = axios.create({
     baseURL: `${API_URL}/api/v1`,

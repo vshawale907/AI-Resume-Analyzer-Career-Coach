@@ -9,9 +9,14 @@ const openai_1 = __importDefault(require("openai"));
 const generative_ai_1 = require("@google/generative-ai");
 const env_1 = require("../config/env");
 const logger_1 = require("../config/logger");
-const openai = env_1.config.OPENAI_API_KEY ? new openai_1.default({ apiKey: env_1.config.OPENAI_API_KEY }) : null;
-const genAI = env_1.config.GEMINI_API_KEY ? new generative_ai_1.GoogleGenerativeAI(env_1.config.GEMINI_API_KEY) : null;
+const openai = (env_1.config.OPENAI_API_KEY && env_1.config.OPENAI_API_KEY.trim().length > 0)
+    ? new openai_1.default({ apiKey: env_1.config.OPENAI_API_KEY })
+    : null;
+const genAI = (env_1.config.GEMINI_API_KEY && env_1.config.GEMINI_API_KEY.trim().length > 0)
+    ? new generative_ai_1.GoogleGenerativeAI(env_1.config.GEMINI_API_KEY)
+    : null;
 exports.EMBEDDING_DIM = 1536; // text-embedding-3-small or ada-002
+let openaiEmbeddingCooldownUntil = 0;
 /**
  * Generates a dense vector embedding for a given text.
  * Tries OpenAI first (text-embedding-3-small), falls back to Gemini embedding.
@@ -22,7 +27,7 @@ exports.EMBEDDING_DIM = 1536; // text-embedding-3-small or ada-002
 async function generateEmbedding(text) {
     // Trim text to avoid token limits — embeddings work well on 512-1024 token chunks
     const truncated = text.slice(0, 6000);
-    if (openai) {
+    if (openai && Date.now() >= openaiEmbeddingCooldownUntil) {
         try {
             const response = await openai.embeddings.create({
                 model: 'text-embedding-3-small', // 1536 dims, cost-efficient
@@ -32,23 +37,27 @@ async function generateEmbedding(text) {
             return response.data[0].embedding;
         }
         catch (err) {
-            logger_1.logger.warn(`[Embedding] OpenAI embedding failed: ${err?.message}. Falling back to Gemini...`);
+            const msg = err?.message || '';
+            if (msg.includes('credits') || msg.includes('billing') || msg.includes('quota') || msg.includes('429')) {
+                openaiEmbeddingCooldownUntil = Date.now() + 15 * 60 * 1000;
+            }
+            logger_1.logger.warn(`[Embedding] OpenAI embedding failed: ${msg}. Falling back to Gemini...`);
         }
     }
     if (genAI) {
         try {
-            const model = genAI.getGenerativeModel({ model: 'text-embedding-004' });
+            const model = genAI.getGenerativeModel({ model: 'gemini-embedding-001' });
             const result = await model.embedContent({
                 content: { role: 'user', parts: [{ text: truncated }] },
                 taskType: generative_ai_1.TaskType.SEMANTIC_SIMILARITY,
             });
             const raw = result.embedding.values;
-            // Gemini text-embedding-004 returns 768 dims — pad to 1536 to match our Qdrant collection
-            const padded = new Array(exports.EMBEDDING_DIM).fill(0);
-            raw.forEach((v, i) => { if (i < exports.EMBEDDING_DIM)
-                padded[i] = v; });
-            logger_1.logger.debug('[Embedding] Generated via Gemini text-embedding-004 (padded to 1536)');
-            return padded;
+            // gemini-embedding-001 returns 3072 dims; normalize/fit to EMBEDDING_DIM (1536) for Qdrant collection
+            const sized = raw.slice(0, exports.EMBEDDING_DIM);
+            while (sized.length < exports.EMBEDDING_DIM)
+                sized.push(0);
+            logger_1.logger.debug(`[Embedding] Generated via Gemini gemini-embedding-001 (${raw.length} -> ${sized.length})`);
+            return sized;
         }
         catch (err) {
             logger_1.logger.warn(`[Embedding] Gemini embedding failed: ${err?.message}`);

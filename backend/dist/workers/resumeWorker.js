@@ -38,6 +38,13 @@ const startResumeWorker = () => {
         let openAIResult = null;
         try {
             openAIResult = await (0, openai_service_1.scoreResume)(resume.cleanedText, nlpResult, jobDescriptionText);
+            // BUG 2 FIX: When no JD is provided, recalculate overallScore
+            // so the resume is not penalized for missing JD keywords
+            if (openAIResult && !jobDescriptionText) {
+                const ats = openAIResult.atsScore ?? 0;
+                const quality = openAIResult.qualityScore ?? 0;
+                openAIResult.overallScore = Math.round((ats * 0.5) + (quality * 0.5));
+            }
         }
         catch (err) {
             logger_1.logger.error(`[Worker] AI scoring failed for ${resumeId}:`, err);

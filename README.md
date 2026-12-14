@@ -10,20 +10,20 @@ A **production-ready SaaS** built with a TypeScript/Node.js backend, Python Fast
 |---|---|
 | **ATS Scoring** | Rates resume against ATS systems (0–100) |
 | **Quality Score** | Overall resume quality + writing style analysis |
-| **Skill Extraction** | spaCy NER + curated 80+ skill dictionary |
+| **Skill Extraction** | spaCy NER + curated 180+ tech & 20+ soft skill taxonomy |
 | **Skill Gap Analysis** | Matched vs missing skills vs job description |
 | **TF-IDF Similarity** | Cosine similarity between resume & JD |
-| **Bullet Point Rewriter** | AI rewrites weak bullets with impact scores |
-| **Interview Coach** | Behavioral / Technical / Situational questions |
-| **Cover Letter Generator** | Role-tailored cover letter in seconds |
-| **AI Chat Resume Coach** | Multi-turn career coaching (context-aware) |
-
-| **Career Roadmap** | AI-generated skill path for target roles |
+| **Bullet Point Rewriter** | AI rewrites weak bullets using the XYZ formula + metric placeholders |
+| **Interview Coach** | 10 tailored Behavioral / Technical / Situational questions |
+| **Cover Letter Generator** | Role-tailored & custom cover letter generation in seconds |
+| **AI Chat Resume Coach** | 8-mode structured coach with Zod validation, anti-hallucination verifier, rolling memory, & Qdrant RAG |
+| **Mock Interview Simulator** | Deterministic 5-question interview loop with STAR/Technical/Communication scoring & debrief |
+| **Career Roadmap** | AI-generated 30/60/90-day skill path for target roles |
 | **Analytics Dashboard** | Recharts score history & upload trends |
 | **Admin Dashboard** | User management, platform stats |
 | **Stripe Subscriptions** | Free / Pro / Enterprise tiers |
 | **Background Processing** | BullMQ job queue for async AI analysis |
-| **Cloud File Storage** | AWS S3 / Cloudflare R2 / MinIO resume uploads |
+| **Cloud File Storage** | AWS S3 / Cloudflare R2 / MinIO (with graceful local skip when unconfigured) |
 
 ---
 
@@ -51,18 +51,20 @@ A **production-ready SaaS** built with a TypeScript/Node.js backend, Python Fast
     └────────────────────────────────┘
 ```
 
-**AI Provider Fallback Chain:**
+**AI Provider Fallback Chain (`openai.service.ts`):**
 ```
-Gemini 2.0 Flash → Gemini 1.5 Flash/Pro → Groq (Llama-3.3-70B) → OpenAI GPT-4o
+Gemini (gemini-3.5-flash → gemini-3.6-flash → gemini-3-flash-preview → flash-lite tiers)
+  → Groq (llama-3.3-70b-versatile)
+  → OpenAI (gpt-4o / OPENAI_MODEL)
 ```
-Any provider that is unavailable, rate-limited, or returns an error is automatically skipped.
+Any provider that is unavailable, rate-limited, or exhausts daily free quota is automatically skipped (with a 15-minute cooldown cache for exhausted daily quotas).
 
 **Data Flow:**
-1. User uploads PDF/DOCX → file stored in **AWS S3**; text extracted by `pdf-parse` / `mammoth`
-2. Resume analysis job is **enqueued via BullMQ** (Redis-backed queue)
-3. Background **Worker** picks up the job: calls Python NLP service → AI scoring → stores result in MongoDB
-4. Worker **indexes resume vector** in Qdrant for semantic job matching
-5. All results cached in Redis; React frontend renders interactive charts and skill badges
+1. User uploads PDF/DOCX (with optional Job Description) in a single `POST /api/v1/resumes/upload` request → file stored in **AWS S3** (when configured); text extracted via `pdf-parse` / `mammoth`
+2. Resume analysis job is **enqueued via BullMQ** (Redis-backed queue, avoiding competing no-JD vs JD race conditions)
+3. Background **Worker** (`resumeWorker.ts`) picks up the job: calls Python NLP service (with LLM fallback) → AI scoring → stores `Analysis` in MongoDB
+4. Worker **indexes resume vector** in Qdrant (non-fatal) and caches the analysis in Redis
+5. React frontend polls `/resumes/:id/status` and renders interactive charts, skill badges, bullet rewrites, and JD match results
 
 ---
 
@@ -135,7 +137,7 @@ npm run dev    # starts on port 3000 (proxies /api → localhost:5000)
 
 ```
 talentlens/
-├── docker-compose.yml
+├── docker-compose.yml              # 6 services: mongo, redis, ai-service, qdrant, backend, frontend
 ├── nginx.conf
 │
 ├── backend/                        # Node.js / TypeScript
@@ -160,15 +162,25 @@ talentlens/
 │       │   └── resumeWorker.ts     # Background AI processing worker
 │       ├── middleware/             # auth, rateLimiter, errorHandler, apiResponse
 │       ├── models/                 # User, Resume, Analysis, Job, ChatSession
-│       ├── routes/                 # auth, resume, analysis, jobs, chat, admin, subscription, user
+│       ├── routes/                 # auth, resume, analysis, chat, admin, subscription, user
+│       ├── scripts/
+│       │   └── calibration.ts
+│       ├── utils/
+│       │   └── resumeParser.ts     # Section parsing, bullet/cert extraction, deterministic match
 │       └── services/
 │           ├── auth.service.ts
+│           ├── email.service.ts
 │           ├── resume.service.ts
-│           ├── openai.service.ts   # Multi-provider AI (Gemini → Groq → OpenAI)
+│           ├── openai.service.ts   # Multi-provider AI + structured coach orchestration
+│           ├── coachSchemas.ts     # Mode-specific Zod schemas & prompt schemas
+│           ├── coachVerifier.ts    # Deterministic anti-hallucination verifier
 │           ├── embedding.service.ts# OpenAI / Gemini embeddings for vector search
-│           ├── vectorSearch.service.ts # Qdrant: index + similarity search
+│           ├── vectorSearch.service.ts # Qdrant: job matching & chunk-level JD RAG
 │           ├── nlp.client.ts       # Python NLP microservice client
 │           └── job.service.ts
+│   └── tests/
+│       ├── unit/                   # coachSchemas.test.ts, verifyResponse.test.ts
+│       └── chat-eval/              # Multi-case AI coach evaluation harness
 │
 ├── ai-service/                     # Python / FastAPI
 │   ├── main.py                     # FastAPI app with lifespan
@@ -188,19 +200,21 @@ talentlens/
         ├── pages/
         │   ├── LoginPage.tsx
         │   ├── RegisterPage.tsx
-        │   ├── DashboardPage.tsx    # Score history charts (Recharts)
-        │   ├── UploadPage.tsx       # Drag-and-drop upload + live progress
-        │   ├── AnalysisPage.tsx     # Full analysis report
-        │   ├── JobMatcherPage.tsx   # Semantic job search results
+        │   ├── ForgotPasswordPage.tsx
+        │   ├── ResetPasswordPage.tsx
+        │   ├── DashboardPage.tsx   # Score history charts (Recharts)
+        │   ├── UploadPage.tsx      # Drag-and-drop upload + optional JD + polling
+        │   ├── AnalysisPage.tsx    # Full analysis report
         │   ├── InterviewCoachPage.tsx
         │   ├── CoverLetterPage.tsx
-        │   ├── ChatCoachPage.tsx    # Multi-turn AI career coach
+        │   ├── ChatCoachPage.tsx   # Multi-turn structured AI career coach
         │   └── AdminPage.tsx
         ├── stores/
-        │   ├── authStore.ts         # Zustand (persisted JWT)
-        │   └── resumeStore.ts       # Zustand (resume + analysis state)
+        │   ├── authStore.ts        # Zustand (persisted JWT)
+        │   └── resumeStore.ts      # Zustand (resume + analysis state)
         └── lib/
-            └── api.ts               # Axios client + typed API helpers
+            ├── api.ts              # Axios client + typed API helpers
+            └── resumeAnalysis.ts   # Client-side section, bullet, readability & formatting checks
 ```
 
 ---
@@ -211,7 +225,7 @@ To understand the data flow, here are the core MongoDB models defining the backe
 ### User Model (`User.model.ts`)
 - **Roles:** `user`, `recruiter`, `admin`
 - **Tiers:** `free`, `pro`, `enterprise`
-- **Key Fields:** `email`, `password` (bcrypt), `isActive`, `theme` (light/dark), usage counters (`resumeCount`, `analysisCount`), `stripeCustomerId`, `stripeSubscriptionId`.
+- **Key Fields:** `email`, `password` (bcrypt, `select: false`), `isActive`, `theme` (light/dark), usage counters (`resumeCount`, `analysisCount`), `stripeCustomerId`, `stripeSubscriptionId`, `resetPasswordToken`, `resetPasswordExpire`.
 
 ### Resume Model (`Resume.model.ts`)
 - **Status:** `uploading`, `processing`, `analyzed`, `error`
@@ -219,46 +233,43 @@ To understand the data flow, here are the core MongoDB models defining the backe
 
 ### Analysis Model (`Analysis.model.ts`)
 Composed of two heavy sub-documents depending on the analysis stage:
-- **NLP Result (From Python Service):** `extractedSkills`, `softSkills`, `experienceYears`, `similarityScore`, `matchedSkills`, `missingSkills`, `keywordDensity`.
+- **NLP Result (From Python Service):** `extractedSkills`, `softSkills`, `experienceYears`, `similarityScore`, `matchedSkills`, `missingSkills`, `keywordDensity`, `quantificationScore`, `bulletCount`.
 - **OpenAI Result (From AI Fallback Chain):** `atsScore`, `qualityScore`, `overallScore`, `strengths`, `weaknesses`, `improvements`, Array of `bulletImpactScores` (original vs. rewritten), `interviewQuestions`, `coverLetter`, `careerRoadmap`.
 
 ### Job Model (`Job.model.ts`)
-- **Key Fields:** `title`, `company`, `type`, `experienceLevel`, `requirements`, `preferredSkills`, `salaryMin/Max`, `embedding` (Array of numbers for Qdrant vector search).
+- **Key Fields:** `title`, `company`, `type`, `experienceLevel`, `requirements`, `preferredSkills`, `salaryMin/Max`, `embedding` (retained in backend domain/service; job-matching API routes are not currently mounted in `app.ts`).
 
 ### ChatSession Model (`ChatSession.model.ts`)
-- **Key Fields:** Array of `messages` (`role`: user/assistant, `content`, `timestamp`), `totalTokensUsed`, reference to `resume`.
+- **Key Fields:** `resume` ref, `activeMode`, `summary` & `summaryMessageCount` (rolling summary of turns older than the last 10), `interviewState` (`questionNumber`, `scores[]`, `askedQuestions[]`, `completed`), `messages[]` (`role`, `content`, `structured`, `metadata`, `timestamp`), `totalTokensUsed`.
 
 ---
 
-## 🧠 AI System Prompts & Coaching Modes
-The system uses highly tuned system prompts across the fallback chain. The `openai.service.ts` coordinates these capabilities securely, heavily guarding against Prompt Injection (`ignore previous instructions`, `DAN`, etc.).
-
-1. **NLP Fallback Extraction:** Extracts tech/soft skills, experience years, and calculates JD similarity (0-100).
-2. **ATS + Quality Scoring:** Uses existing NLP data to score resume against ATS, identifies weaknesses, and rewrites bullet points.
-3. **Interview Question Generator:** Generates 15 personalized questions (5 Behavioral, 5 Technical, 5 Situational) alongside difficulty and hints.
-4. **Cover Letter Generator:** Personalizes cover letters dynamically using candidate history and job descriptions.
-5. **Career Roadmap:** Generates short/medium/long-term goals and required learning.
-6. **Structured AI Chat Coach:** Features precise coaching modes overriding standard chat:
-   - `general`: Practical career advice.
-   - `resume_review`: ATS optimization specialist.
-   - `skill_gap`: Technical assessment and learning roadmap.
-   - `interview_prep`: Targeted practice and frameworks.
-   - `career_guidance`: Mentorship and milestones.
-   - `bullet_rewrite`: Metrics-driven STAR/XYZ method rewriting.
-   - `interview_sim`: Mock technical interviewer.
-
-All outputs enforce strict JSON structures fallback mechanisms ensuring 99.9% uptime.
+## 🧠 AI System Prompts, Coach Grounding & Verification
+`openai.service.ts`, `coachSchemas.ts`, and `coachVerifier.ts` coordinate generation with structural prompt-injection defense and post-generation guardrails:
+- **Structural Delimiters & Truncation:** `sanitizeInput()` strips control characters while preserving resume text up to 20,000 chars (`truncateResumeBySections()` trims by whole sections when needed). Untrusted inputs are wrapped in XML tags (`<resume>`, `<resume_context>`, `<job_posting>`, `<bullet>`, `<user_message>`).
+- **Capabilities:**
+  1. **NLP Fallback Extraction:** Extracts tech/soft skills, experience years, and calculates JD similarity (0–100).
+  2. **ATS + Quality Scoring:** Strict deduction-based rubric scoring ATS compatibility, writing quality, weaknesses, and bullet rewrites.
+  3. **Interview Question Generator:** Generates 10 personalized questions (4 Behavioral, 4 Technical, 2 Situational) anchored to resume evidence.
+  4. **Cover Letter Generator:** Tailored cover letters from resume analysis or custom form input.
+  5. **Career Roadmap:** Short/medium/long-term goals, certifications, and courses.
+  6. **Structured AI Chat Coach (8 Modes):** Validated per mode via Zod (`MODE_SCHEMAS`) with one automatic validation retry, per-mode `temperature` / `thinkingBudget` settings (`MODE_GENERATION_CONFIG`), and deterministic post-generation verification (`verifyResponse()` drops unverified quotes below ~85% fuzzy match, strips invented bullet metrics into `[X%]`/`[N]` placeholders, and checks `haveSkills` against the resume):
+     - `general`: Grounded career advice.
+     - `resume_review`: Findings paired with verbatim `evidenceQuote`s and XYZ fixes.
+     - `skill_gap`: Grounded `haveSkills`, `gapSkills`, and 30/60/90-day roadmap (asks clarifying questions if no target role/JD exists).
+     - `interview_prep`: Questions anchored to resume evidence.
+     - `career_guidance`: Strategic guidance with labeled estimate ranges.
+     - `bullet_rewrite`: 3 XYZ rewrites with bracketed metric placeholders (`[X%]`, `[N users]`) + `questionsForUser`.
+     - `interview_sim`: Code-controlled 5-question mock interview tracking STAR/Technical/Communication scores and triggering debrief after Q5.
+     - `job_rag_coach`: Deterministic NLP match (`similarityScore`, matched/missing skills) + Qdrant `resume_chunks` RAG retrieval (with full-text fallback when Qdrant is offline).
 
 ---
 
 ## 🎨 UI Theme & Frontend State Management
 
 ### Brand Kit & Aesthetics
-- The application features a **Premium Black & Gold Redesign**.
-- It uses a sleek SaaS-like aesthetic with dark modes, using minimal gold/amber color highlights for a luxurious, modern feel.
-- Uses **Tailwind CSS** heavily for styling.
-- Interactive micro-animations via **Framer Motion**.
-- Data visualization built with **Recharts**.
+- Features a **Black & Gold** dark UI theme with Tailwind CSS, Framer Motion animations, and Recharts visualizations.
+- Client-side resume inspection helpers (`frontend/src/lib/resumeAnalysis.ts`) compute real bullet counts, quantification ratios, readability metrics, section completeness, and formatting criteria.
 
 ### State Management (`Zustand`)
 - **`authStore`**: Persists user session, JWT tokens (`accessToken`, `refreshToken`), and user profile data (including theme preferences).
@@ -330,34 +341,38 @@ LOG_LEVEL=debug
 | POST | `/api/v1/auth/refresh` | Refresh access token |
 | GET | `/api/v1/auth/me` | Get current user |
 | PATCH | `/api/v1/auth/profile` | Update profile |
+| POST | `/api/v1/auth/change-password` | Change account password |
+| POST | `/api/v1/auth/forgot-password` | Send password reset email |
+| POST | `/api/v1/auth/reset-password/:token` | Reset password with token |
 
 ### Resumes
 | Method | Endpoint | Description |
 |---|---|---|
-| POST | `/api/v1/resumes/upload` | Upload PDF/DOCX (stored in S3) |
-| POST | `/api/v1/resumes/:id/analyze` | Enqueue NLP + AI analysis job |
+| POST | `/api/v1/resumes/upload` | Upload PDF/DOCX (+ optional `jobDescriptionText`) and queue single analysis job |
+| POST | `/api/v1/resumes/:id/analyze` | Re-enqueue NLP + AI analysis job with optional JD |
+| GET | `/api/v1/resumes/:id/status` | Poll background analysis status & latest analysis |
 | GET | `/api/v1/resumes` | List user resumes |
-| DELETE | `/api/v1/resumes/:id` | Delete resume + remove vector |
+| DELETE | `/api/v1/resumes/:id` | Delete resume + cached/analysis records |
 
 ### Analysis
 | Method | Endpoint | Description |
 |---|---|---|
 | GET | `/api/v1/analysis/:resumeId/latest` | Latest analysis result |
-| POST | `/api/v1/analysis/:resumeId/interview-questions` | Generate interview questions |
-| POST | `/api/v1/analysis/:resumeId/cover-letter` | Generate cover letter |
+| GET | `/api/v1/analysis/:resumeId/history` | All analysis versions for a resume |
+| POST | `/api/v1/analysis/:resumeId/interview-questions` | Generate 10 interview questions |
+| POST | `/api/v1/analysis/:resumeId/cover-letter` | Generate resume-grounded cover letter |
+| POST | `/api/v1/analysis/custom-cover-letter` | Generate cover letter from custom form fields |
 | POST | `/api/v1/analysis/:resumeId/roadmap` | Generate career roadmap |
-
-### Jobs
-| Method | Endpoint | Description |
-|---|---|---|
-| GET | `/api/v1/jobs` | List / search jobs |
-| GET | `/api/v1/jobs/match/:resumeId` | Semantic vector job matching |
 
 ### Chat
 | Method | Endpoint | Description |
 |---|---|---|
-| POST | `/api/v1/chat/message` | Send message to AI coach |
-| GET | `/api/v1/chat/history` | Retrieve conversation history |
+| POST | `/api/v1/chat/sessions` | Create chat session (with optional `resumeId`) |
+| GET | `/api/v1/chat/sessions` | List user's chat sessions |
+| GET | `/api/v1/chat/sessions/:id` | Get session with messages & state |
+| PATCH | `/api/v1/chat/sessions/:id` | Attach/switch resume or coaching mode |
+| POST | `/api/v1/chat/sessions/:id/message` | Send message to structured AI coach |
+| DELETE | `/api/v1/chat/sessions/:id` | Delete chat session |
 
 ### Python NLP Service
 | Method | Endpoint | Description |
@@ -369,34 +384,44 @@ LOG_LEVEL=debug
 
 ## 🛡 Security
 
-- **JWT** access tokens (7d) + refresh tokens (30d)
-- **bcrypt** password hashing (saltRounds=12)
-- **Helmet** security headers
-- **Rate limiting** per endpoint category (auth: 5/15min, upload: 10/hr)
-- **Zod** input validation on all routes
-- **XSS / Prompt injection protection** on all AI inputs (`sanitizeInput`)
-- **Non-root Docker users** in all containers
-- **S3 pre-signed URLs** for secure file access (no direct bucket exposure)
+- **JWT** access tokens (default `7d`) + refresh tokens (default `30d`)
+- **bcrypt** password hashing (`saltRounds=12`)
+- **Helmet** security headers & **CORS** origin allowlist
+- **Rate limiting** per endpoint category (`auth`: 10/15min, `forgotPassword`: 5/hr, `upload`: 10/hr, `analysis`: 20/hr, `chat`: 60/hr, `general`: 2000/15min)
+- **Zod** input validation on routes, environment config, and structured AI responses
+- **XSS & Prompt Injection protection:** `xss()` cleans extracted text; untrusted LLM inputs are stripped of control chars (`sanitizeInput`) and isolated in XML data delimiters
+- **Non-root Docker users** in containers
+- **S3 pre-signed URLs** for secure file access when S3 is configured
 
 ---
 
 ## 🧠 AI & Vector Search Details
 
 ### Multi-Provider Fallback
-The `openai.service.ts` module implements a robust **Gemini → Groq → OpenAI** fallback chain. It:
-- Tries multiple model versions per provider (e.g., `gemini-2.0-flash` → `gemini-1.5-flash` → `gemini-pro`)
-- Differentiates between rate limits (temporary — retry) and quota/auth errors (permanent — skip provider)
+The `openai.service.ts` module implements a **Gemini → Groq → OpenAI** fallback chain:
+- Cycles through Gemini models (`gemini-3.5-flash` → `gemini-3.6-flash` → `gemini-3-flash-preview` → `gemini-3.5-flash-lite` / `*-latest` degraded tiers) before falling back to Groq (`llama-3.3-70b-versatile`) and OpenAI (`gpt-4o`)
+- Differentiates between transient `429`/`503` errors (2s retry) and daily free quota / billing errors (15-minute cooldown cache)
 
-### Semantic Job Matching (Qdrant)
-- Resumes and job postings are embedded using **OpenAI `text-embedding-3-small`** (1536 dims), with a **Gemini `text-embedding-004`** fallback (768 dims, zero-padded to 1536)
-- Vectors are stored in **Qdrant** collections (`resumes` and `jobs`)
-- Job matching uses cosine similarity with a configurable score threshold (default: 0.55)
+### Semantic Vector Search & RAG (Qdrant)
+- Embeddings use **OpenAI `text-embedding-3-small`** (1536 dims) with **Gemini `gemini-embedding-001`** fallback (sliced/padded to 1536 dims)
+- Qdrant collections initialized on startup: `jobs`, `resumes`, and `resume_chunks`
+- In `job_rag_coach` mode, `retrieveRelevantResumeChunksForJD()` embeds resume sections & job requirements in `resume_chunks` (with deterministic NLP metrics + full-text fallback if Qdrant is unavailable)
 
 ### Background Processing (BullMQ)
-- Resume analysis is **fully asynchronous** — the upload endpoint immediately returns a job ID
-- The `resumeWorker.ts` processes jobs with **concurrency=5** and a global rate limiter (10 jobs/10s)
+- Resume upload returns `201` with `status: 'processing'` while `resumeWorker.ts` processes jobs asynchronously
+- `resumeWorker.ts` runs with **concurrency=5** and a global rate limiter (10 jobs/10s)
 - Automatic retry with **exponential backoff** (3 attempts: 5s, 10s, 20s)
-- Failed jobs are preserved in Redis for 24h for debugging
+- Failed jobs are retained in Redis for 24h for debugging
+
+---
+
+## 🧪 Testing & Evaluation
+
+```bash
+cd backend
+npm run test:unit    # Unit tests for Zod coach schemas & deterministic verifier
+npm run eval:chat    # Multi-case AI coach evaluation suite
+```
 
 ---
 
@@ -406,6 +431,7 @@ The `openai.service.ts` module implements a robust **Gemini → Groq → OpenAI*
 ```bash
 docker-compose up --build
 ```
+Starts `mongo`, `redis`, `ai-service`, `qdrant`, `backend`, and `frontend`.
 
 ### Railway / Render (Cloud)
 1. Create separate services for `backend`, `ai-service`, `frontend`
@@ -425,14 +451,14 @@ cd frontend && npx vercel --prod
 | Layer | Technology |
 |---|---|
 | **Frontend** | React 18, Vite, TypeScript, Tailwind CSS 3, Framer Motion, Recharts, Zustand, React Query |
-| **Backend** | Node.js 20, Express, TypeScript, Mongoose, BullMQ, Winston |
-| **AI/NLP** | Python FastAPI, spaCy, scikit-learn (TF-IDF), sentence-transformers |
-| **LLM** | Google Gemini 2.0 Flash, Groq (Llama-3.3-70B), OpenAI GPT-4o (fallback chain) |
-| **Vector Search** | Qdrant (cosine similarity, 1536-dim embeddings) |
-| **Auth** | JWT (jsonwebtoken), bcrypt |
+| **Backend** | Node.js 20, Express, TypeScript, Mongoose, BullMQ, Zod, Winston |
+| **AI/NLP** | Python FastAPI, spaCy (`en_core_web_sm`), scikit-learn (TF-IDF), NLTK, NumPy |
+| **LLM** | Google Gemini 3.x Flash family, Groq (`llama-3.3-70b-versatile`), OpenAI GPT-4o (fallback chain) |
+| **Vector Search** | Qdrant (cosine similarity, 1536-dim embeddings, `resumes`, `jobs`, `resume_chunks`) |
+| **Auth** | JWT (`jsonwebtoken`), bcrypt |
 | **Job Queue** | BullMQ (Redis-backed async processing) |
 | **File Storage** | AWS S3 / Cloudflare R2 / MinIO |
-| **Cache** | Redis (ioredis) |
+| **Cache** | Redis (`ioredis`) |
 | **Payments** | Stripe |
 | **Database** | MongoDB, Redis, Qdrant |
 | **Infrastructure** | Docker, Docker Compose, Nginx |

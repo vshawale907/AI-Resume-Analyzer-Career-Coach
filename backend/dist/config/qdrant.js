@@ -16,6 +16,7 @@ exports.qdrantClient = new js_client_rest_1.QdrantClient({
 exports.COLLECTION = {
     JOBS: 'jobs',
     RESUMES: 'resumes',
+    RESUME_CHUNKS: 'resume_chunks',
 };
 // text-embedding-3-small → 1536 dims
 // text-embedding-ada-002  → 1536 dims

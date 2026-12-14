@@ -9,6 +9,11 @@
             "date": 1795596301378,
             "name": "logs\\exceptions-2026-11-25.log",
             "hash": "408cedf4965d0f7b63c03fbf0c03d60f0134217c02c4f4295639b24c1e18dbfe"
+        },
+        {
+            "date": 1797268787090,
+            "name": "logs\\exceptions-2026-12-14.log",
+            "hash": "7086209a7357076db40888324824d386d4e8e1b66ecbe06917ee5775e7082587"
         }
     ],
     "hashType": "sha256"

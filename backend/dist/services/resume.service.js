@@ -68,7 +68,7 @@ const cleanText = (raw) => {
         .trim();
 };
 exports.resumeService = {
-    upload: async (userId, file, title) => {
+    upload: async (userId, file, title, jobDescriptionText) => {
         const fileExt = path_1.default.extname(file.originalname).toLowerCase().replace('.', '');
         const rawText = await extractText(file.path, fileExt);
         const cleanedText = cleanText(rawText);
@@ -94,9 +94,14 @@ exports.resumeService = {
         });
         // Increment user resume count
         await User_model_1.UserModel.findByIdAndUpdate(userId, { $inc: { resumeCount: 1 } });
-        // Dispatch analysis to background worker queue (non-blocking)
-        const jobId = await (0, resumeQueue_1.enqueueResumeAnalysis)({ resumeId: resume._id.toString(), userId });
-        logger_1.logger.info(`Resume uploaded: ${resume._id} by user ${userId}. Analysis job ${jobId} queued.`);
+        // Dispatch a single analysis job (with optional JD so it never races against a no-JD job)
+        const cleanJD = jobDescriptionText?.trim() ? jobDescriptionText.trim() : undefined;
+        const jobId = await (0, resumeQueue_1.enqueueResumeAnalysis)({
+            resumeId: resume._id.toString(),
+            userId,
+            jobDescriptionText: cleanJD,
+        });
+        logger_1.logger.info(`Resume uploaded: ${resume._id} by user ${userId}. Analysis job ${jobId} queued${cleanJD ? ' (with JD)' : ''}.`);
         return resume;
     },
     analyze: async (resumeId, userId, jobDescriptionText) => {
@@ -134,6 +139,11 @@ exports.resumeService = {
         let openAIResult = null;
         try {
             openAIResult = await (0, openai_service_1.scoreResume)(resume.cleanedText, nlpResult, jobDescriptionText);
+            if (openAIResult && !jobDescriptionText) {
+                const ats = openAIResult.atsScore ?? 0;
+                const quality = openAIResult.qualityScore ?? 0;
+                openAIResult.overallScore = Math.round((ats * 0.5) + (quality * 0.5));
+            }
         }
         catch (scoringError) {
             const errMsg = scoringError?.message ?? 'Unknown error';

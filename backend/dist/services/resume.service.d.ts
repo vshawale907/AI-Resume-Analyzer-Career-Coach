@@ -1,7 +1,7 @@
 import multer from 'multer';
 export declare const upload: multer.Multer;
 export declare const resumeService: {
-    upload: (userId: string, file: Express.Multer.File, title?: string) => Promise<import("mongoose").Document<unknown, {}, import("../models/Resume.model").IResume, {}, {}> & import("../models/Resume.model").IResume & Required<{
+    upload: (userId: string, file: Express.Multer.File, title?: string, jobDescriptionText?: string) => Promise<import("mongoose").Document<unknown, {}, import("../models/Resume.model").IResume, {}, {}> & import("../models/Resume.model").IResume & Required<{
         _id: import("mongoose").Types.ObjectId;
     }> & {
         __v: number;

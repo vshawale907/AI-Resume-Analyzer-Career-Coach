@@ -25,4 +25,25 @@ export declare function indexResume(resumeId: string, skills: string[]): Promise
 export declare function findMatchingJobs(resumeId: string, topN?: number, minScore?: number): Promise<JobMatchResult[]>;
 export declare function deleteResumeVector(resumeId: string): Promise<void>;
 export declare function deleteJobVector(jobId: string): Promise<void>;
+export interface RetrievedResumeChunk {
+    heading: string;
+    text: string;
+    requirement: string;
+    score: number;
+}
+export interface JobRagRetrievalResult {
+    ragPath: 'qdrant' | 'full_text_fallback';
+    retrievedChunks: RetrievedResumeChunk[];
+}
+export declare function chunkResumeForRag(resumeText: string): Array<{
+    heading: string;
+    text: string;
+}>;
+export declare function chunkJobRequirements(jobPosting: string): string[];
+export declare function retrieveRelevantResumeChunksForJD(params: {
+    resumeId?: string;
+    resumeText: string;
+    jobPosting: string;
+    topK?: number;
+}): Promise<JobRagRetrievalResult>;
 //# sourceMappingURL=vectorSearch.service.d.ts.map
