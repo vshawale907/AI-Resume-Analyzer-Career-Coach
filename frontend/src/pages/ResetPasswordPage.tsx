@@ -94,7 +94,6 @@ export default function ResetPasswordPage() {
                                         type={showPassword ? 'text' : 'password'} required value={password}
                                         onChange={(e) => setPassword(e.target.value)}
                                         className="input-field pl-9 pr-10" placeholder="••••••••"
-                                        minLength={8}
                                     />
                                     <button type="button" onClick={() => setShowPassword(!showPassword)}
                                         className="absolute right-3 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary transition-colors">
@@ -111,7 +110,6 @@ export default function ResetPasswordPage() {
                                         type={showPassword ? 'text' : 'password'} required value={confirmPassword}
                                         onChange={(e) => setConfirmPassword(e.target.value)}
                                         className="input-field pl-9 pr-10" placeholder="••••••••"
-                                        minLength={8}
                                     />
                                 </div>
                             </motion.div>

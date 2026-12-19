@@ -47,7 +47,7 @@ const UserSchema = new Schema<IUser>(
             lowercase: true, trim: true,
             match: [/^\S+@\S+\.\S+$/, 'Invalid email address'],
         },
-        password: { type: String, required: true, minlength: 8, select: false },
+        password: { type: String, required: true, select: false },
         role: { type: String, enum: Object.values(UserRole), default: UserRole.USER },
         subscriptionTier: { type: String, enum: Object.values(SubscriptionTier), default: SubscriptionTier.FREE },
         isActive: { type: Boolean, default: true },

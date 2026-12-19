@@ -32,8 +32,6 @@ export default function RegisterPage() {
         } finally { setLoading(false); }
     };
 
-    const strength = form.password.length >= 8 && /[A-Z]/.test(form.password) && /\d/.test(form.password);
-
     return (
         <div className="min-h-screen flex bg-white">
             {/* ── Left brand panel ── */}
@@ -108,20 +106,12 @@ export default function RegisterPage() {
                                 <Lock size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-text-muted" />
                                 <input type={showPassword ? 'text' : 'password'} required value={form.password}
                                     onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
-                                    className="input-field pl-10 pr-11" placeholder="Min. 8 chars, uppercase + number" />
+                                    className="input-field pl-10 pr-11" placeholder="Enter password" />
                                 <button type="button" onClick={() => setShowPassword(!showPassword)}
                                     className="absolute right-3.5 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary transition-colors">
                                     {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                                 </button>
                             </div>
-                            {form.password && (
-                                <div className="mt-2 flex gap-1 items-center">
-                                    {[1, 2, 3].map((i) => (
-                                        <div key={i} className={`h-1 flex-1 rounded-full transition-colors ${strength ? 'bg-success' : i === 1 ? 'bg-accent' : 'bg-gray-200'}`} />
-                                    ))}
-                                    <span className="text-xs text-text-secondary ml-1">{strength ? 'Strong' : 'Weak'}</span>
-                                </div>
-                            )}
                         </motion.div>
 
                         <motion.button variants={{ hidden: { opacity: 0, y: 10 }, show: { opacity: 1, y: 0 } }}

@@ -9,7 +9,7 @@ const router = (0, express_1.Router)();
 const registerSchema = zod_1.z.object({
     name: zod_1.z.string().min(2).max(100),
     email: zod_1.z.string().email(),
-    password: zod_1.z.string().min(8).regex(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)/, 'Password must contain uppercase, lowercase and number'),
+    password: zod_1.z.string().min(1, 'Password is required'),
 });
 const loginSchema = zod_1.z.object({
     email: zod_1.z.string().email(),
@@ -81,7 +81,7 @@ router.post('/change-password', auth_middleware_1.authenticate, async (req, res,
     try {
         const { currentPassword, newPassword } = zod_1.z.object({
             currentPassword: zod_1.z.string(),
-            newPassword: zod_1.z.string().min(8),
+            newPassword: zod_1.z.string().min(1, 'Password is required'),
         }).parse(req.body);
         await auth_service_1.authService.changePassword(req.user.id, currentPassword, newPassword);
         res.success(null, 'Password changed successfully');
@@ -106,7 +106,7 @@ router.post('/reset-password', rateLimiter_1.rateLimiter.auth, async (req, res, 
     try {
         const { token, newPassword } = zod_1.z.object({
             token: zod_1.z.string(),
-            newPassword: zod_1.z.string().min(8).regex(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)/, 'Password must contain uppercase, lowercase and number'),
+            newPassword: zod_1.z.string().min(1, 'Password is required'),
         }).parse(req.body);
         await auth_service_1.authService.resetPassword(token, newPassword);
         res.success(null, 'Password has been reset successfully');

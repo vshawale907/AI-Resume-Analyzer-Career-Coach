@@ -10,7 +10,7 @@ const router = Router();
 const registerSchema = z.object({
     name: z.string().min(2).max(100),
     email: z.string().email(),
-    password: z.string().min(8).regex(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)/, 'Password must contain uppercase, lowercase and number'),
+    password: z.string().min(1, 'Password is required'),
 });
 
 const loginSchema = z.object({
@@ -74,7 +74,7 @@ router.post('/change-password', authenticate, async (req: AuthRequest, res: Resp
     try {
         const { currentPassword, newPassword } = z.object({
             currentPassword: z.string(),
-            newPassword: z.string().min(8),
+            newPassword: z.string().min(1, 'Password is required'),
         }).parse(req.body);
         await authService.changePassword(req.user!.id, currentPassword, newPassword);
         res.success(null, 'Password changed successfully');
@@ -95,7 +95,7 @@ router.post('/reset-password', rateLimiter.auth, async (req: Response | any, res
     try {
         const { token, newPassword } = z.object({
             token: z.string(),
-            newPassword: z.string().min(8).regex(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)/, 'Password must contain uppercase, lowercase and number'),
+            newPassword: z.string().min(1, 'Password is required'),
         }).parse(req.body);
         await authService.resetPassword(token, newPassword);
         res.success(null, 'Password has been reset successfully');
