@@ -175,16 +175,24 @@ const callGPTWithMeta = async (systemPrompt, userPrompt, options = {}) => {
             }
             catch (err) {
                 const msg = err?.message || '';
-                if (msg.includes('GenerateRequestsPerDay') || msg.includes('limit: 0')) {
+                if (msg.includes('GenerateRequestsPerDay') ||
+                    msg.includes('limit: 0') ||
+                    msg.includes('403') ||
+                    msg.includes('free tier is not available')) {
                     providerCooldownUntil[`Gemini:${mCfg.name}`] = Date.now() + COOLDOWN_MS;
-                    logger_1.logger.info(`[AI] Skipping Gemini (${mCfg.name}) for 15m (daily free quota exhausted).`);
+                    logger_1.logger.info(`[AI] Skipping Gemini (${mCfg.name}) for 15m (quota/access unavailable).`);
                 }
                 continue;
             }
         }
     }
     if (groq) {
-        const groqModels = ['llama-3.3-70b-versatile'];
+        const groqModels = [
+            'qwen/qwen3.8-27b',
+            'openai/gpt-oss-20b',
+            'llama-3.3-70b-versatile',
+            'openai/gpt-oss-120b',
+        ];
         for (const modelName of groqModels) {
             try {
                 const res = await attemptSingleGeneration(async (uPrompt) => {
